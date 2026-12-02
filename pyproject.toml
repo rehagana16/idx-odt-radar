@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "idx-odt-radar"
+version = "0.1.0"
+description = "High-risk IDX one-day-trade (BPJS/ODT) 08:00 WIB multi-engine prediction radar and 5-minute intraday accuracy ledger"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "apscheduler>=3.10.4",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "numpy>=1.26.0",
+    "pandas>=2.2.0",
+    "scikit-learn>=1.5.0",
+    "lightgbm>=4.5.0",
+    "feedparser>=6.0.11",
+    "google-genai>=1.0.0",
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "httpx>=0.27.0",
+]
+
+[project.scripts]
+idx-odt = "idx_odt_radar.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+idx_odt_radar = [
+    "web/static/*",
+    "data_defaults/*.json",
+    "sample_data/*.json",
+    "sample_data/*.csv",
+    "sample_data/*.xml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

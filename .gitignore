@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.cache/
+.env
+data/odt_ledger.db-wal
+data/odt_ledger.db-shm
+data/models/
+data/broker_summary/
+site/
+tmp/
+dist/
+build/

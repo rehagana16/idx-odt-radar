@@ -1,0 +1,119 @@
+name: IDX ODT Radar Daily Schedule & Pages Deploy
+
+on:
+  schedule:
+    # 07:40 WIB Mon-Fri (00:40 UTC) -> cushion before 08:45 WIB LIVE_VALID seal cutoff
+    - cron: "40 0 * * 1-5"
+    # 16:35 WIB Mon-Fri (09:35 UTC) -> EOD 5-minute intraday replay grading
+    - cron: "35 9 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Pipeline action to execute"
+        required: true
+        default: "morning"
+        type: choice
+        options:
+          - morning
+          - grade
+          - backtest
+          - sample_demo
+          - export_only
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "idx-odt-radar-pages"
+  cancel-in-progress: false
+
+jobs:
+  run-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+
+      - name: Run scheduled or manual IDX ODT job
+        env:
+          TZ: Asia/Jakarta
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ODT_CAPITAL_IDR: "1500000"
+          ODT_MAX_PRICE_IDR: "5000"
+          ODT_MIN_TURNOVER_IDR: "5000000000"
+        run: |
+          mkdir -p data .cache
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            if [ "${{ github.event.schedule }}" = "40 0 * * 1-5" ]; then
+              python -m idx_odt_radar.cli morning --skip-holidays
+            else
+              python -m idx_odt_radar.cli grade --skip-holidays
+            fi
+          else
+            case "${{ inputs.job }}" in
+              morning)
+                python -m idx_odt_radar.cli morning
+                ;;
+              grade)
+                python -m idx_odt_radar.cli grade
+                ;;
+              backtest)
+                python -m idx_odt_radar.cli backtest --days 30 --mode intraday_5m
+                ;;
+              sample_demo)
+                python -m idx_odt_radar.cli morning --sample
+                python -m idx_odt_radar.cli grade --sample
+                python -m idx_odt_radar.cli backtest --sample --days 20
+                ;;
+              export_only)
+                echo "Skipping pipeline run; exporting existing ledger."
+                ;;
+            esac
+          fi
+
+      - name: Export static GitHub Pages dashboard
+        env:
+          TZ: Asia/Jakarta
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python -m idx_odt_radar.cli export-static --output site
+
+      - name: Persist SQLite ledger back to repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -f data/odt_ledger.db ]; then
+            git add -f data/odt_ledger.db
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(ledger): update sealed ODT runs and EOD grades [skip ci]"
+              git push
+            fi
+          fi
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

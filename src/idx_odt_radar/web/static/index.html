@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IDX ODT Radar — 08:00 WIB High-Risk Day-Trade Arena</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <h1>IDX ODT RADAR</h1>
+          <p class="subtitle">08:00 WIB Pre-Open BPJS Engine &amp; 5m Accuracy Ledger</p>
+        </div>
+      </div>
+      <div class="topbar-meta">
+        <span id="wibClock" class="pill pill-muted">--:-- WIB</span>
+        <span id="geminiBadge" class="pill pill-muted">AI: --</span>
+        <select id="runSelector" class="run-select" aria-label="Select morning run"></select>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="brief" role="tab">Morning Brief</button>
+      <button class="tab" data-tab="arena" role="tab">Accuracy Arena</button>
+      <button class="tab" data-tab="journal" role="tab">Real-Trade Journal</button>
+      <button class="tab" data-tab="lab" role="tab">Backtest Lab &amp; Ops</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div id="toast" class="toast hidden" role="status"></div>
+
+    <!-- TAB 1: MORNING BRIEF -->
+    <section id="tab-brief" class="tab-panel active">
+      <div id="briefEmpty" class="empty-card hidden">
+        <h2>No Morning Brief Sealed Yet</h2>
+        <p>Run an offline sample scan or a live 08:00 WIB scan to populate the multi-engine arena.</p>
+        <div class="btn-row">
+          <button class="btn btn-primary" id="emptySampleBtn">Run Offline Sample Scan</button>
+          <button class="btn btn-secondary" id="emptyLiveBtn">Run Live IDX Scan</button>
+        </div>
+      </div>
+
+      <div id="briefContent" class="hidden">
+        <div class="seal-bar">
+          <div class="seal-left">
+            <span id="evidenceTierBadge" class="pill"></span>
+            <span id="regimeBadge" class="pill"></span>
+            <span id="sealMeta" class="mono muted"></span>
+          </div>
+          <div class="capital-box">
+            <label for="capitalInput">Budget (IDR)</label>
+            <input id="capitalInput" type="number" min="500000" max="50000000" step="100000" value="1500000" />
+          </div>
+        </div>
+
+        <div id="cashModeBanner" class="cash-banner hidden">
+          <strong>CASH / 0-TRADE REGIME ACTIVE</strong>
+          <span id="cashModeReason"></span>
+        </div>
+
+        <div class="macro-grid" id="macroStrip"></div>
+
+        <div class="summary-strip">
+          <div>
+            <span class="label">08:00 WIB Tactical Brief</span>
+            <p id="marketSummaryText"></p>
+          </div>
+          <div class="health-chips" id="dataHealthChips"></div>
+        </div>
+
+        <div class="engine-bar">
+          <span class="label">Inspect Engine:</span>
+          <div id="enginePills" class="pill-group"></div>
+        </div>
+
+        <div id="picksGrid" class="picks-grid"></div>
+
+        <div id="vetoedSection" class="panel-box hidden">
+          <h3>Vetoed Tickers (Trap / Catalyst Risk)</h3>
+          <ul id="vetoedList" class="veto-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ACCURACY ARENA -->
+    <section id="tab-arena" class="tab-panel">
+      <div class="section-head">
+        <div>
+          <h2>Multi-Engine Accuracy Arena</h2>
+          <p class="muted">Strict 5-minute chronological intraday replay: 09:00-10:30 entry window, worst-case SL-first tie-breaker, 15:50 exit, 0.40% fee + 1-tick slippage.</p>
+        </div>
+        <div class="filter-checks">
+          <label><input type="checkbox" id="chkIncludeLate" /> Include Late (&gt;08:45 WIB)</label>
+          <label><input type="checkbox" id="chkIncludeSample" checked /> Include Sample Runs</label>
+        </div>
+      </div>
+
+      <div class="panel-box">
+        <h3>Cumulative Equity Curve (IDR)</h3>
+        <div id="arenaChart" class="chart-wrap"></div>
+      </div>
+
+      <div class="panel-box table-scroll">
+        <h3>Engine Leaderboard</h3>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Engine</th>
+              <th>Filled / Total</th>
+              <th>Fill %</th>
+              <th>Win %</th>
+              <th>Avg Net %</th>
+              <th>Profit Factor</th>
+              <th>Net PnL (IDR)</th>
+              <th>Max DD %</th>
+              <th>Alpha vs IHSG</th>
+            </tr>
+          </thead>
+          <tbody id="arenaTableBody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel-box table-scroll">
+        <h3>Recent Graded Trades Audit</h3>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Engine</th>
+              <th>Symbol</th>
+              <th>Tier</th>
+              <th>Status</th>
+              <th>Fill</th>
+              <th>Exit</th>
+              <th>Net %</th>
+              <th>Net PnL</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody id="recentTradesBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: REAL-TRADE JOURNAL -->
+    <section id="tab-journal" class="tab-panel">
+      <div class="section-head">
+        <div>
+          <h2>Real-Trade Journal (Paper Replay vs My Actual Fills)</h2>
+          <p class="muted">Log your actual broker execution to measure real slippage against the automated 5m replay.</p>
+        </div>
+        <button class="btn btn-primary" id="openManualFillBtn">+ Log Manual Fill</button>
+      </div>
+
+      <div class="kpi-grid" id="journalKpis"></div>
+
+      <div class="panel-box table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Symbol</th>
+              <th>Lots</th>
+              <th>My Entry</th>
+              <th>My Exit</th>
+              <th>My Net %</th>
+              <th>My PnL (IDR)</th>
+              <th>Paper Net %</th>
+              <th>Gap</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody id="journalTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: BACKTEST LAB & OPS -->
+    <section id="tab-lab" class="tab-panel">
+      <div class="ops-grid">
+        <div class="panel-box">
+          <h3>Manual Pipeline Triggers</h3>
+          <p class="muted">Trigger scans or EOD replay on demand. Live runs after 08:45 WIB are tagged LATE_AFTER_OPEN.</p>
+          <div class="btn-grid">
+            <button class="btn btn-primary" id="btnRunLiveMorning">Run Live Morning Scan</button>
+            <button class="btn btn-secondary" id="btnRunLiveGrade">Run Live EOD 5m Grade</button>
+            <button class="btn btn-secondary" id="btnRunSampleMorning">Run Offline Sample Scan</button>
+            <button class="btn btn-secondary" id="btnRunSampleGrade">Grade Sample Run (5m)</button>
+            <button class="btn btn-accent" id="btnRunSampleBacktest">Walk-Forward Backtest (Sample)</button>
+            <button class="btn btn-secondary" id="btnRunLiveBacktest">Walk-Forward Backtest (Live 30d)</button>
+          </div>
+        </div>
+        <div class="panel-box">
+          <h3>WIB Scheduler &amp; Guardrails</h3>
+          <div id="schedulerInfo" class="mono small-stack"></div>
+        </div>
+      </div>
+
+      <div class="panel-box">
+        <div class="section-head">
+          <div>
+            <h3>Walk-Forward Historical Backtest Report</h3>
+            <p id="backtestMeta" class="muted">No backtest run recorded yet.</p>
+          </div>
+        </div>
+        <div id="backtestChart" class="chart-wrap"></div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Engine</th>
+                <th>Picks</th>
+                <th>Fill %</th>
+                <th>Win %</th>
+                <th>Avg Net %</th>
+                <th>Profit Factor</th>
+                <th>Net PnL (IDR)</th>
+                <th>Max DD %</th>
+                <th>5m Replay %</th>
+              </tr>
+            </thead>
+            <tbody id="backtestTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: LOG REAL FILL -->
+  <div id="fillModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Log Actual Broker Fill</h3>
+        <button class="icon-btn" id="closeFillModal" aria-label="Close">&times;</button>
+      </div>
+      <form id="fillForm" class="form-stack">
+        <input type="hidden" id="fillPickId" />
+        <div class="form-row">
+          <label>Trade Date <input id="fillDate" type="date" required /></label>
+          <label>Symbol <input id="fillSymbol" type="text" maxlength="5" required /></label>
+        </div>
+        <div class="form-row">
+          <label>Actual Entry (Rp) <input id="fillEntry" type="number" min="1" step="1" required /></label>
+          <label>Actual Exit (Rp) <input id="fillExit" type="number" min="1" step="1" required /></label>
+        </div>
+        <div class="form-row">
+          <label>Lots (1 lot = 100 sh) <input id="fillLots" type="number" min="1" step="1" value="1" required /></label>
+          <label>Notes <input id="fillNotes" type="text" placeholder="e.g. Filled on 09:05 dip, exited near TP1" /></label>
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary">Save Real Fill</button>
+          <button type="button" class="btn btn-secondary" id="cancelFillBtn">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

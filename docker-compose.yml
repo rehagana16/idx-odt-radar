@@ -1,0 +1,18 @@
+services:
+  idx-odt-radar:
+    build: .
+    container_name: idx-odt-radar
+    restart: unless-stopped
+    ports:
+      - "8030:8030"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - TZ=Asia/Jakarta
+      - ODT_HOST=0.0.0.0
+      - ODT_PORT=8030
+      - ODT_ENABLE_SCHEDULER=true
+    volumes:
+      - ./data:/app/data
+      - ./.cache:/app/.cache
