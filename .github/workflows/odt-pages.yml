@@ -19,6 +19,16 @@ on:
           - backtest
           - sample_demo
           - export_only
+      skip_holidays:
+        description: "Skip execution on IDX weekends/holidays (recommended for external cron)"
+        required: false
+        default: false
+        type: boolean
+      skip_if_sealed:
+        description: "Skip morning scan if today already has a LIVE_VALID sealed run"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -60,21 +70,33 @@ jobs:
           ODT_CAPITAL_IDR: "1500000"
           ODT_MAX_PRICE_IDR: "5000"
           ODT_MIN_TURNOVER_IDR: "5000000000"
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          INPUT_JOB: ${{ inputs.job }}
+          INPUT_SKIP_HOLIDAYS: ${{ inputs.skip_holidays }}
+          INPUT_SKIP_IF_SEALED: ${{ inputs.skip_if_sealed }}
         run: |
           mkdir -p data .cache
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            if [ "${{ github.event.schedule }}" = "17 0 * * 1-5" ]; then
-              python -m idx_odt_radar.cli morning --skip-holidays
+          if [ "${EVENT_NAME}" = "schedule" ]; then
+            if [ "${EVENT_SCHEDULE}" = "17 0 * * 1-5" ]; then
+              python -m idx_odt_radar.cli morning --skip-holidays --skip-if-sealed
             else
               python -m idx_odt_radar.cli grade --skip-holidays
             fi
           else
-            case "${{ inputs.job }}" in
+            flags=()
+            if [ "${INPUT_SKIP_HOLIDAYS}" = "true" ]; then
+              flags+=(--skip-holidays)
+            fi
+            case "${INPUT_JOB}" in
               morning)
-                python -m idx_odt_radar.cli morning
+                if [ "${INPUT_SKIP_IF_SEALED}" = "true" ]; then
+                  flags+=(--skip-if-sealed)
+                fi
+                python -m idx_odt_radar.cli morning "${flags[@]}"
                 ;;
               grade)
-                python -m idx_odt_radar.cli grade
+                python -m idx_odt_radar.cli grade "${flags[@]}"
                 ;;
               backtest)
                 python -m idx_odt_radar.cli backtest --days 30 --mode intraday_5m

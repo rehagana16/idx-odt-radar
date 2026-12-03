@@ -254,6 +254,15 @@ class LedgerStore:
 
             return run_id, evidence_tier, digest, True
 
+    def has_live_valid_run(self, trade_date: date) -> bool:
+        """Return True if a LIVE_VALID sealed run already exists for ``trade_date``."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM runs WHERE trade_date = ? AND evidence_tier = 'LIVE_VALID' LIMIT 1",
+                (trade_date.isoformat(),),
+            ).fetchone()
+            return row is not None
+
     def get_run_detail(self, run_id: int) -> Optional[dict[str, Any]]:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()

@@ -122,6 +122,8 @@ def test_ledger_immutability_preserves_first_live_valid_seal(tmp_path):
     assert tier1 == "LIVE_VALID" and created1 is True
     assert tier2 == "LIVE_VALID" and created2 is False
     assert rid1 == rid2 and sha1 == sha2
+    assert store.has_live_valid_run(td) is True
+    assert store.has_live_valid_run(date(2099, 1, 1)) is False
 
     fill = store.log_real_fill(
         pick_id=first["active_picks"][0]["pick_id"],
@@ -134,3 +136,65 @@ def test_ledger_immutability_preserves_first_live_valid_seal(tmp_path):
     )
     assert fill["actual_net_pnl_idr"] > 0
     assert len(store.list_real_fills()) == 1
+
+
+def test_cli_morning_skip_if_sealed_prevents_late_duplicate(tmp_path, monkeypatch):
+    from idx_odt_radar import cli
+    from idx_odt_radar.engines.arena import run_arena
+    from idx_odt_radar.features.engineering import compute_stock_features
+    from idx_odt_radar.sample_loader import generate_sample_bundle
+
+    settings = Settings(project_root=tmp_path, db_path=tmp_path / "ledger.db")
+    store = LedgerStore(settings.resolved_db_path)
+
+    bundle = generate_sample_bundle()
+    td = bundle["trade_date"]
+    feats = [
+        f
+        for s in bundle["universe"]
+        if not s.is_fca and s.symbol not in ("BBCA", "FCAP")
+        for f in [
+            compute_stock_features(
+                s,
+                [b for b in bundle["daily_bars"][s.symbol] if b.date < td],
+                macro=bundle["macro"],
+                trade_date=td,
+            )
+        ]
+        if f is not None
+    ]
+    arena = run_arena(
+        feats,
+        [s for s in bundle["universe"] if not s.is_fca and s.symbol not in ("BBCA", "FCAP")],
+        {k: [b for b in v if b.date < td] for k, v in bundle["daily_bars"].items()},
+        [b for b in bundle["ihsg_bars"] if b.date < td],
+        bundle["macro"],
+        [],
+        td,
+        settings,
+        disable_ai=True,
+    )
+    store.seal_morning_run(
+        arena,
+        capital_idr=1_500_000,
+        sealed_at_wib=datetime.combine(td, time(8, 0), tzinfo=WIB),
+        is_sample=False,
+    )
+
+    called = False
+
+    def _fail_if_called(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("run_morning_brief should be skipped when already sealed LIVE_VALID")
+
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli, "run_morning_brief", _fail_if_called)
+    monkeypatch.setattr(
+        "idx_odt_radar.market.calendar.now_wib",
+        lambda: datetime.combine(td, time(9, 15), tzinfo=WIB),
+    )
+
+    rc = cli.main(["morning", "--skip-holidays", "--skip-if-sealed"])
+    assert rc == 0
+    assert called is False

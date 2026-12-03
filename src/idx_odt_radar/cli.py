@@ -26,6 +26,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_morning.add_argument("--no-ai", action="store_true", help="Skip Gemini AI overlay.")
     p_morning.add_argument("--refresh", action="store_true", help="Bypass local cache TTLs.")
     p_morning.add_argument("--skip-holidays", action="store_true", help="Exit cleanly if today (WIB) is a non-trading day.")
+    p_morning.add_argument(
+        "--skip-if-sealed",
+        action="store_true",
+        help="Exit cleanly if the target trade date already has a LIVE_VALID sealed run.",
+    )
     p_morning.add_argument("--json", action="store_true", help="Print full JSON output.")
 
     p_grade = sub.add_parser("grade", help="Replay 5m intraday bars and grade pending runs.")
@@ -59,13 +64,27 @@ def main(argv: list[str] | None = None) -> int:
     settings = load_settings()
 
     if args.command == "morning":
-        if args.skip_holidays and not args.sample:
-            from idx_odt_radar.market.calendar import is_trading_day, load_holidays, now_wib
+        if (args.skip_holidays or args.skip_if_sealed) and not args.sample:
+            from idx_odt_radar.market.calendar import (
+                is_trading_day,
+                load_holidays,
+                now_wib,
+                resolve_target_trade_date,
+            )
 
-            today = now_wib().date()
-            if not is_trading_day(today, load_holidays(settings.resolved_data_dir)):
-                print(f"Skipping morning scan: {today.isoformat()} is an IDX holiday/weekend.")
+            now = now_wib()
+            holidays = load_holidays(settings.resolved_data_dir)
+            if args.skip_holidays and not is_trading_day(now.date(), holidays):
+                print(f"Skipping morning scan: {now.date().isoformat()} is an IDX holiday/weekend.")
                 return 0
+            if args.skip_if_sealed:
+                target_date = resolve_target_trade_date(now, holidays)
+                store = LedgerStore(settings.resolved_db_path)
+                if store.has_live_valid_run(target_date):
+                    print(
+                        f"Skipping morning scan: {target_date.isoformat()} already has a LIVE_VALID sealed run."
+                    )
+                    return 0
         res = run_morning_brief(
             settings,
             sample=args.sample,
