@@ -2,10 +2,10 @@ name: IDX ODT Radar Daily Schedule & Pages Deploy
 
 on:
   schedule:
-    # 07:40 WIB Mon-Fri (00:40 UTC) -> cushion before 08:45 WIB LIVE_VALID seal cutoff
-    - cron: "40 0 * * 1-5"
-    # 16:35 WIB Mon-Fri (09:35 UTC) -> EOD 5-minute intraday replay grading
-    - cron: "35 9 * * 1-5"
+    # 07:17 WIB Mon-Fri (00:17 UTC) -> off-round minute + 88m cushion before 08:45 WIB LIVE_VALID cutoff
+    - cron: "17 0 * * 1-5"
+    # 16:37 WIB Mon-Fri (09:37 UTC) -> off-round minute for EOD 5-minute intraday replay grading
+    - cron: "37 9 * * 1-5"
   workflow_dispatch:
     inputs:
       job:
@@ -63,7 +63,7 @@ jobs:
         run: |
           mkdir -p data .cache
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            if [ "${{ github.event.schedule }}" = "40 0 * * 1-5" ]; then
+            if [ "${{ github.event.schedule }}" = "17 0 * * 1-5" ]; then
               python -m idx_odt_radar.cli morning --skip-holidays
             else
               python -m idx_odt_radar.cli grade --skip-holidays
