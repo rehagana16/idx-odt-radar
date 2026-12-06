@@ -29,6 +29,11 @@ on:
         required: false
         default: false
         type: boolean
+      only_pre_open:
+        description: "Skip morning scan outside 05:00-08:45 WIB pre-open window (recommended for external cron)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -42,6 +47,7 @@ concurrency:
 jobs:
   run-and-deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -75,11 +81,12 @@ jobs:
           INPUT_JOB: ${{ inputs.job }}
           INPUT_SKIP_HOLIDAYS: ${{ inputs.skip_holidays }}
           INPUT_SKIP_IF_SEALED: ${{ inputs.skip_if_sealed }}
+          INPUT_ONLY_PRE_OPEN: ${{ inputs.only_pre_open }}
         run: |
           mkdir -p data .cache
           if [ "${EVENT_NAME}" = "schedule" ]; then
             if [ "${EVENT_SCHEDULE}" = "17 0 * * 1-5" ]; then
-              python -m idx_odt_radar.cli morning --skip-holidays --skip-if-sealed
+              python -m idx_odt_radar.cli morning --skip-holidays --skip-if-sealed --only-pre-open
             else
               python -m idx_odt_radar.cli grade --skip-holidays
             fi
@@ -92,6 +99,9 @@ jobs:
               morning)
                 if [ "${INPUT_SKIP_IF_SEALED}" = "true" ]; then
                   flags+=(--skip-if-sealed)
+                fi
+                if [ "${INPUT_ONLY_PRE_OPEN}" = "true" ]; then
+                  flags+=(--only-pre-open)
                 fi
                 python -m idx_odt_radar.cli morning "${flags[@]}"
                 ;;

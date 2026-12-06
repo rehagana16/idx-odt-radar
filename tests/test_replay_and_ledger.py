@@ -198,3 +198,124 @@ def test_cli_morning_skip_if_sealed_prevents_late_duplicate(tmp_path, monkeypatc
     rc = cli.main(["morning", "--skip-holidays", "--skip-if-sealed"])
     assert rc == 0
     assert called is False
+
+
+def test_cli_morning_only_pre_open_blocks_delayed_evening_and_early_runs(tmp_path, monkeypatch):
+    from idx_odt_radar import cli
+
+    settings = Settings(project_root=tmp_path, db_path=tmp_path / "ledger.db")
+    called = False
+
+    def _fail_if_called(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("Delayed morning cron outside 05:00-08:45 WIB must not run")
+
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli, "run_morning_brief", _fail_if_called)
+
+    # Fri 20:27 WIB (delayed morning cron that previously rolled over and poisoned Mon 2026-12-07)
+    monkeypatch.setattr(
+        "idx_odt_radar.market.calendar.now_wib",
+        lambda: datetime(2026, 12, 4, 20, 27, tzinfo=WIB),
+    )
+    assert cli.main(["morning", "--skip-holidays", "--skip-if-sealed", "--only-pre-open"]) == 0
+    assert called is False
+
+    # Fri 01:17 WIB (overnight delay before US close)
+    monkeypatch.setattr(
+        "idx_odt_radar.market.calendar.now_wib",
+        lambda: datetime(2026, 12, 4, 1, 17, tzinfo=WIB),
+    )
+    assert cli.main(["morning", "--skip-holidays", "--skip-if-sealed", "--only-pre-open"]) == 0
+    assert called is False
+
+
+def test_cli_grade_skip_holidays_still_grades_pending_closed_session(tmp_path, monkeypatch):
+    from idx_odt_radar import cli
+    from idx_odt_radar.engines.arena import run_arena
+    from idx_odt_radar.features.engineering import compute_stock_features
+    from idx_odt_radar.sample_loader import generate_sample_bundle
+
+    settings = Settings(project_root=tmp_path, db_path=tmp_path / "ledger.db")
+    store = LedgerStore(settings.resolved_db_path)
+
+    # Seed an ungraded Friday 2026-12-04 run and a future Monday 2026-12-07 run
+    bundle = generate_sample_bundle()
+    td_sample = bundle["trade_date"]
+    feats = [
+        f
+        for s in bundle["universe"]
+        if not s.is_fca and s.symbol not in ("BBCA", "FCAP")
+        for f in [
+            compute_stock_features(
+                s,
+                [b for b in bundle["daily_bars"][s.symbol] if b.date < td_sample],
+                macro=bundle["macro"],
+                trade_date=td_sample,
+            )
+        ]
+        if f is not None
+    ]
+    fri = date(2026, 12, 4)
+    mon = date(2026, 12, 7)
+    arena_fri = run_arena(
+        feats,
+        [s for s in bundle["universe"] if not s.is_fca and s.symbol not in ("BBCA", "FCAP")],
+        {k: [b for b in v if b.date < td_sample] for k, v in bundle["daily_bars"].items()},
+        [b for b in bundle["ihsg_bars"] if b.date < td_sample],
+        bundle["macro"],
+        [],
+        fri,
+        settings,
+        disable_ai=True,
+    )
+    store.seal_morning_run(
+        arena_fri,
+        capital_idr=1_500_000,
+        sealed_at_wib=datetime(2026, 12, 4, 8, 15, tzinfo=WIB),
+        is_sample=False,
+    )
+    arena_mon = run_arena(
+        feats,
+        [s for s in bundle["universe"] if not s.is_fca and s.symbol not in ("BBCA", "FCAP")],
+        {k: [b for b in v if b.date < td_sample] for k, v in bundle["daily_bars"].items()},
+        [b for b in bundle["ihsg_bars"] if b.date < td_sample],
+        bundle["macro"],
+        [],
+        mon,
+        settings,
+        disable_ai=True,
+    )
+    store.seal_morning_run(
+        arena_mon,
+        capital_idr=1_500_000,
+        sealed_at_wib=datetime(2026, 12, 4, 20, 28, tzinfo=WIB),
+        is_sample=False,
+    )
+
+    # Saturday 01:20 WIB: max_closed_trade_date is 2026-12-04 -> only Fri is eligible, not Mon
+    pending = store.get_ungraded_runs_for_date(max_trade_date=date(2026, 12, 4))
+    assert [r["trade_date"] for r in pending] == ["2026-12-04"]
+
+    grade_calls = []
+
+    def _fake_grade(cfg, *, trade_date=None, sample=False):
+        grade_calls.append((trade_date, sample))
+        return {"runs_graded": 1, "picks_graded": 1, "trade_dates": ["2026-12-04"]}
+
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli, "run_eod_grading", _fake_grade)
+    monkeypatch.setattr(
+        "idx_odt_radar.market.calendar.now_wib",
+        lambda: datetime(2026, 12, 5, 1, 20, tzinfo=WIB),
+    )
+
+    assert cli.main(["grade", "--skip-holidays"]) == 0
+    assert len(grade_calls) == 1
+
+    # When no closed runs remain pending on a holiday/weekend, grade --skip-holidays skips cleanly
+    empty_settings = Settings(project_root=tmp_path / "empty", db_path=tmp_path / "empty" / "ledger.db")
+    monkeypatch.setattr(cli, "load_settings", lambda: empty_settings)
+    assert cli.main(["grade", "--skip-holidays"]) == 0
+    assert len(grade_calls) == 1

@@ -18,6 +18,7 @@ from idx_odt_radar.ledger.store import LedgerStore
 from idx_odt_radar.market.calendar import (
     WIB,
     load_holidays,
+    max_closed_trade_date,
     now_wib,
     resolve_target_trade_date,
 )
@@ -229,7 +230,8 @@ def run_eod_grading(
         ihsg_5m = bundle["ihsg_5m"]
         ihsg_daily = bundle["ihsg_bars"]
     else:
-        runs = store.get_ungraded_runs_for_date(trade_date)
+        max_closed = max_closed_trade_date(now_wib()) if trade_date is None else None
+        runs = store.get_ungraded_runs_for_date(trade_date, max_trade_date=max_closed)
         if not runs:
             return {"runs_graded": 0, "picks_graded": 0, "message": "No ungraded runs pending."}
 

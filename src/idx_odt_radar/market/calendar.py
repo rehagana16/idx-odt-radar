@@ -11,6 +11,7 @@ from idx_odt_radar.config import DATA_DEFAULTS_DIR
 
 WIB = ZoneInfo("Asia/Jakarta")
 
+MORNING_WINDOW_START = time(5, 0)
 MORNING_RUN_TIME = time(8, 0)
 PRE_OPEN_CUTOFF = time(8, 45)
 SESSION_OPEN = time(9, 0)
@@ -48,6 +49,23 @@ def load_holidays(data_dir: Path | None = None) -> frozenset[date]:
 
 def is_trading_day(day: date, holidays: frozenset[date] = frozenset()) -> bool:
     return day.weekday() < 5 and day not in holidays
+
+
+def is_pre_open_window(
+    at: datetime,
+    holidays: frozenset[date] = frozenset(),
+) -> bool:
+    """Return True only during today's IDX pre-open window (05:00-08:45 WIB on a trading day)."""
+    local = ensure_wib(at)
+    return is_trading_day(local.date(), holidays) and MORNING_WINDOW_START <= local.time() < PRE_OPEN_CUTOFF
+
+
+def max_closed_trade_date(at: datetime) -> date:
+    """Latest calendar date whose IDX cash session has already closed (16:15 WIB)."""
+    local = ensure_wib(at)
+    if local.time() >= SESSION_CLOSE:
+        return local.date()
+    return local.date() - timedelta(days=1)
 
 
 def next_trading_day(day: date, holidays: frozenset[date] = frozenset()) -> date:

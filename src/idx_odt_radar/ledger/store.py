@@ -356,12 +356,31 @@ class LedgerStore:
             "all_picks": all_picks,
         }
 
-    def get_ungraded_runs_for_date(self, trade_date: date | None = None) -> list[dict[str, Any]]:
+    def get_ungraded_runs_for_date(
+        self,
+        trade_date: date | None = None,
+        *,
+        max_trade_date: date | None = None,
+    ) -> list[dict[str, Any]]:
         with self._connect() as conn:
             if trade_date is not None:
                 rows = conn.execute(
                     "SELECT * FROM runs WHERE trade_date = ? ORDER BY run_id DESC",
                     (trade_date.isoformat(),),
+                ).fetchall()
+            elif max_trade_date is not None:
+                rows = conn.execute(
+                    """
+                    SELECT DISTINCT r.*
+                    FROM runs r
+                    JOIN picks p ON p.run_id = r.run_id
+                    LEFT JOIN grades g ON g.pick_id = p.pick_id
+                    WHERE r.trade_date <= ?
+                      AND (g.grade_id IS NULL OR g.status = 'NO_DATA')
+                    ORDER BY r.trade_date DESC, r.run_id DESC
+                    LIMIT 10
+                    """,
+                    (max_trade_date.isoformat(),),
                 ).fetchall()
             else:
                 rows = conn.execute(

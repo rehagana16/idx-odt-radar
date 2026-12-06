@@ -31,6 +31,11 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Exit cleanly if the target trade date already has a LIVE_VALID sealed run.",
     )
+    p_morning.add_argument(
+        "--only-pre-open",
+        action="store_true",
+        help="Exit cleanly if current WIB time is outside today's 05:00-08:45 WIB pre-open window.",
+    )
     p_morning.add_argument("--json", action="store_true", help="Print full JSON output.")
 
     p_grade = sub.add_parser("grade", help="Replay 5m intraday bars and grade pending runs.")
@@ -64,8 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     settings = load_settings()
 
     if args.command == "morning":
-        if (args.skip_holidays or args.skip_if_sealed) and not args.sample:
+        if (args.skip_holidays or args.skip_if_sealed or args.only_pre_open) and not args.sample:
             from idx_odt_radar.market.calendar import (
+                is_pre_open_window,
                 is_trading_day,
                 load_holidays,
                 now_wib,
@@ -76,6 +82,11 @@ def main(argv: list[str] | None = None) -> int:
             holidays = load_holidays(settings.resolved_data_dir)
             if args.skip_holidays and not is_trading_day(now.date(), holidays):
                 print(f"Skipping morning scan: {now.date().isoformat()} is an IDX holiday/weekend.")
+                return 0
+            if args.only_pre_open and not is_pre_open_window(now, holidays):
+                print(
+                    f"Skipping morning scan: {now.isoformat()} is outside the 05:00-08:45 WIB pre-open window."
+                )
                 return 0
             if args.skip_if_sealed:
                 target_date = resolve_target_trade_date(now, holidays)
@@ -111,14 +122,25 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "grade":
-        if args.skip_holidays and not args.sample:
-            from idx_odt_radar.market.calendar import is_trading_day, load_holidays, now_wib
-
-            today = now_wib().date()
-            if not is_trading_day(today, load_holidays(settings.resolved_data_dir)):
-                print(f"Skipping EOD grade: {today.isoformat()} is an IDX holiday/weekend.")
-                return 0
         target = date.fromisoformat(args.date) if args.date else None
+        if args.skip_holidays and not args.sample and target is None:
+            from idx_odt_radar.market.calendar import (
+                is_trading_day,
+                load_holidays,
+                max_closed_trade_date,
+                now_wib,
+            )
+
+            now = now_wib()
+            today = now.date()
+            if not is_trading_day(today, load_holidays(settings.resolved_data_dir)):
+                store = LedgerStore(settings.resolved_db_path)
+                pending = store.get_ungraded_runs_for_date(max_trade_date=max_closed_trade_date(now))
+                if not pending:
+                    print(
+                        f"Skipping EOD grade: {today.isoformat()} is an IDX holiday/weekend and no closed runs are pending."
+                    )
+                    return 0
         res = run_eod_grading(settings, trade_date=target, sample=args.sample)
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0

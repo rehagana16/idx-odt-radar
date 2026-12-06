@@ -3,7 +3,9 @@ from datetime import date, datetime, time
 from idx_odt_radar.market.calendar import (
     WIB,
     classify_evidence_tier,
+    is_pre_open_window,
     is_trading_day,
+    max_closed_trade_date,
     resolve_target_trade_date,
 )
 from idx_odt_radar.models import IntradayBar
@@ -28,6 +30,20 @@ def test_target_trade_date_skips_weekends_and_holidays():
     # After 16:15 WIB on Dec 24 (Thu), next trading day skips Dec 25 holiday + weekend -> Mon Dec 28
     target = resolve_target_trade_date(datetime(2026, 12, 24, 17, 0, tzinfo=WIB), holidays)
     assert target == date(2026, 12, 28)
+
+
+def test_pre_open_window_and_max_closed_trade_date():
+    holidays = frozenset({date(2026, 12, 25)})
+    assert is_pre_open_window(datetime(2026, 12, 4, 7, 45, tzinfo=WIB), holidays) is True
+    assert is_pre_open_window(datetime(2026, 12, 4, 4, 59, tzinfo=WIB), holidays) is False
+    assert is_pre_open_window(datetime(2026, 12, 4, 8, 45, tzinfo=WIB), holidays) is False
+    assert is_pre_open_window(datetime(2026, 12, 4, 20, 27, tzinfo=WIB), holidays) is False
+    assert is_pre_open_window(datetime(2026, 12, 5, 7, 45, tzinfo=WIB), holidays) is False  # Saturday
+    assert is_pre_open_window(datetime(2026, 12, 25, 7, 45, tzinfo=WIB), holidays) is False  # Holiday
+
+    assert max_closed_trade_date(datetime(2026, 12, 4, 16, 14, tzinfo=WIB)) == date(2026, 12, 3)
+    assert max_closed_trade_date(datetime(2026, 12, 4, 16, 15, tzinfo=WIB)) == date(2026, 12, 4)
+    assert max_closed_trade_date(datetime(2026, 12, 5, 1, 20, tzinfo=WIB)) == date(2026, 12, 4)
 
 
 def test_dual_layer_fca_detection_board_and_intraday_signature():
